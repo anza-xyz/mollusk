@@ -38,12 +38,18 @@ DEBUG_PROGRAM ?= test_program_primary
 # - RUSTSEC-2024-0376: Remotely exploitable Denial of Service in Tonic
 # - RUSTSEC-2024-0421: idna accepts Punycode labels that do not produce any non-ASCII when decoded
 # - RUSTSEC-2025-0009: Some AES functions may panic when overflow checking is enabled
+# - RUSTSEC-2026-0620: curve25519-dalek: Scalar Multiplication Arithmetic Bug in AVX-512 Backend
+#   Mollusk builds do not compile the AVX-512 backend. 4.1.3 only builds it on a
+#   nightly toolchain and Mollusk pins stable. 3.2.0 only builds it with the
+#   `simd_backend` feature, which nothing enables. Ignored by Agave as well:
+#   https://github.com/anza-xyz/agave/commit/ae0d963b54648ae48b65620aa3c607027373e358
 IGNORE_SECS := \
 	RUSTSEC-2022-0093 \
 	RUSTSEC-2024-0344 \
 	RUSTSEC-2024-0376 \
 	RUSTSEC-2024-0421 \
-	RUSTSEC-2025-0009
+	RUSTSEC-2025-0009 \
+	RUSTSEC-2026-0620
 
 # Print the nightly toolchain version for CI
 nightly-version:
