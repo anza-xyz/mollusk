@@ -222,7 +222,7 @@ impl Sysvars {
             slot,
             epoch,
             leader_schedule_epoch,
-            ..Default::default()
+            ..self.clock
         };
 
         // Then update `SlotHashes`.
@@ -358,10 +358,15 @@ mod tests {
         );
         assert_eq!(sysvars.slot_hashes.len(), SLOT_HASHES_MAX_ENTRIES);
 
+        sysvars.clock.epoch_start_timestamp = 1;
+        sysvars.clock.unix_timestamp = 2;
+
         let mut warp_and_check = |slot: Slot| {
             sysvars.warp_to_slot(slot);
             assert_eq!(sysvars.clock.slot, slot);
             assert_eq!(sysvars.clock.epoch, sysvars.epoch_schedule.get_epoch(slot));
+            assert_eq!(sysvars.clock.epoch_start_timestamp, 1);
+            assert_eq!(sysvars.clock.unix_timestamp, 2);
             assert_eq!(
                 sysvars.slot_hashes.first(),
                 Some(&SlotHash::from((slot - 1, Hash::default()))),
