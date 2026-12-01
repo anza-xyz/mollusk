@@ -60,3 +60,46 @@ impl From<&mollusk_svm_fuzz_fixture::effects::Effects> for InstructionResult {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use {
+        super::InstructionResult, crate::types::ProgramResult,
+        mollusk_svm_fuzz_fixture::effects::Effects, solana_instruction_error::InstructionError,
+    };
+
+    fn unknown_error_result(error: InstructionError) -> InstructionResult {
+        InstructionResult {
+            program_result: ProgramResult::UnknownError(error.clone()),
+            raw_result: Err(error),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn different_instruction_errors_eject_to_different_effects() {
+        let budget = Effects::from(&unknown_error_result(
+            InstructionError::ComputationalBudgetExceeded,
+        ));
+        let privilege = Effects::from(&unknown_error_result(InstructionError::PrivilegeEscalation));
+        assert_ne!(
+            budget, privilege,
+            "ComputationalBudgetExceeded and PrivilegeEscalation ejected to the same effects"
+        );
+    }
+
+    #[test]
+    fn ejected_instruction_error_round_trips() {
+        let original = unknown_error_result(InstructionError::ComputationalBudgetExceeded);
+        let restored = InstructionResult::from(&Effects::from(&original));
+        assert_eq!(
+            restored.raw_result,
+            Err(InstructionError::ComputationalBudgetExceeded),
+            "ejected ComputationalBudgetExceeded did not restore"
+        );
+        assert_eq!(
+            restored.program_result,
+            ProgramResult::UnknownError(InstructionError::ComputationalBudgetExceeded),
+        );
+    }
+}
