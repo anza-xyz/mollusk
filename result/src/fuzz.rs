@@ -1,6 +1,9 @@
 //! Fuzz fixture conversions for instruction results.
 
-use crate::types::{InstructionResult, ProgramResult};
+use {
+    crate::types::{InstructionResult, ProgramResult},
+    solana_instruction_error::InstructionError,
+};
 
 impl From<&InstructionResult> for mollusk_svm_fuzz_fixture::effects::Effects {
     fn from(input: &InstructionResult) -> Self {
@@ -8,10 +11,15 @@ impl From<&InstructionResult> for mollusk_svm_fuzz_fixture::effects::Effects {
         let execution_time = input.execution_time;
         let return_data = input.return_data.clone();
 
-        let program_result = match &input.program_result {
-            ProgramResult::Success => 0,
-            ProgramResult::Failure(e) => u64::from(e.clone()),
-            ProgramResult::UnknownError(_) => u64::MAX, //TODO
+        // `program_result` has no room for errors without a `ProgramError`
+        // equivalent, so those are also written in full to `instruction_error`.
+        let (program_result, instruction_error) = match &input.program_result {
+            ProgramResult::Success => (0, vec![]),
+            ProgramResult::Failure(e) => (u64::from(e.clone()), vec![]),
+            ProgramResult::UnknownError(e) => (
+                u64::MAX,
+                bincode::serialize(e).expect("InstructionError serializes with bincode"),
+            ),
         };
 
         let resulting_accounts = input.resulting_accounts.clone();
@@ -22,14 +30,23 @@ impl From<&InstructionResult> for mollusk_svm_fuzz_fixture::effects::Effects {
             program_result,
             return_data,
             resulting_accounts,
+            instruction_error,
         }
     }
 }
 
+/// Decodes the `instruction_error` field written on eject. Returns `None` when
+/// the field is empty or does not decode, so the caller falls back to
+/// `program_result`.
+fn decode_instruction_error(bytes: &[u8]) -> Option<InstructionError> {
+    if bytes.is_empty() {
+        return None;
+    }
+    bincode::deserialize(bytes).ok()
+}
+
 impl From<&mollusk_svm_fuzz_fixture::effects::Effects> for InstructionResult {
     fn from(input: &mollusk_svm_fuzz_fixture::effects::Effects) -> Self {
-        use solana_instruction_error::InstructionError;
-
         let compute_units_consumed = input.compute_units_consumed;
         let execution_time = input.execution_time;
         let return_data = input.return_data.clone();
@@ -37,7 +54,8 @@ impl From<&mollusk_svm_fuzz_fixture::effects::Effects> for InstructionResult {
         let raw_result = if input.program_result == 0 {
             Ok(())
         } else {
-            Err(InstructionError::from(input.program_result))
+            Err(decode_instruction_error(&input.instruction_error)
+                .unwrap_or_else(|| InstructionError::from(input.program_result)))
         };
 
         let program_result = raw_result.clone().into();
