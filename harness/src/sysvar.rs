@@ -61,7 +61,7 @@ impl Default for Sysvars {
             SlotHashes::new(&default_slot_hashes)
         };
 
-        let mut sysvars = Self {
+        Self {
             clock,
             epoch_rewards,
             epoch_schedule,
@@ -70,9 +70,7 @@ impl Default for Sysvars {
             slot_hashes,
             stake_history: StakeHistory::default(),
             recent_blockhashes: RecentBlockhashes::default(),
-        };
-        sysvars.fill_stake_history();
-        sysvars
+        }
     }
 }
 
