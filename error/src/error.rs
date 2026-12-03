@@ -37,6 +37,9 @@ pub enum MolluskError<'a> {
     /// Serialized instructions exceed the Instructions sysvar's size limit.
     #[error("    [MOLLUSK]: Instructions are too large for the Instructions sysvar")]
     InstructionsSysvarOverflow,
+    /// Cannot warp to a slot earlier than the current one.
+    #[error("    [MOLLUSK]: Cannot warp backwards from slot {0} to slot {1}")]
+    WarpBackwards(u64, u64),
 }
 
 pub trait MolluskPanic<T> {

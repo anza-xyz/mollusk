@@ -1,6 +1,7 @@
 //! Module for working with Solana sysvars.
 #![allow(deprecated)]
 use {
+    mollusk_svm_error::error::{MolluskError, MolluskPanic},
     solana_account::{Account, ReadableAccount},
     solana_clock::{Clock, Slot},
     solana_epoch_rewards::EpochRewards,
@@ -11,11 +12,25 @@ use {
     solana_rent::{Rent, DEFAULT_LAMPORTS_PER_BYTE},
     solana_sdk_ids::sysvar::stake_history,
     solana_slot_hashes::{SlotHash, SlotHashes, MAX_ENTRIES as SLOT_HASHES_MAX_ENTRIES},
-    solana_stake_history::{StakeHistory, StakeHistoryEntry},
+    solana_stake_history::{
+        StakeHistory, StakeHistoryEntry, MAX_ENTRIES as STAKE_HISTORY_MAX_ENTRIES,
+        SIZE as STAKE_HISTORY_SIZE,
+    },
     solana_sysvar::{
         self, last_restart_slot::LastRestartSlot, recent_blockhashes::RecentBlockhashes,
     },
     solana_sysvar_id::SysvarId,
+    std::collections::HashSet,
+};
+
+/// The stake history entry added for each epoch before the current one.
+///
+/// Activating and deactivating stake are below the warmup/cooldown rate, so
+/// any stake fully activates or deactivates in one epoch.
+pub const DEFAULT_STAKE_HISTORY_ENTRY: StakeHistoryEntry = StakeHistoryEntry {
+    effective: 100,
+    activating: 1,
+    deactivating: 1,
 };
 
 // Agave's sysvar cache is difficult to work with, so Mollusk offers a wrapper
@@ -46,19 +61,18 @@ impl Default for Sysvars {
             SlotHashes::new(&default_slot_hashes)
         };
 
-        let mut stake_history = StakeHistory::default();
-        stake_history.add(clock.epoch, StakeHistoryEntry::default());
-
-        Self {
+        let mut sysvars = Self {
             clock,
             epoch_rewards,
             epoch_schedule,
             last_restart_slot,
             rent,
             slot_hashes,
-            stake_history,
+            stake_history: StakeHistory::default(),
             recent_blockhashes: RecentBlockhashes::default(),
-        }
+        };
+        sysvars.fill_stake_history();
+        sysvars
     }
 }
 
@@ -74,6 +88,29 @@ impl Sysvars {
             ..Default::default()
         };
         (pubkey, account)
+    }
+
+    fn stake_history_data(&self) -> Vec<u8> {
+        let mut data = wincode::serialize(&self.stake_history).unwrap();
+        // The bank allocates this account at its maximum size.
+        data.resize(STAKE_HISTORY_SIZE, 0);
+        data
+    }
+
+    fn fill_stake_history(&mut self) {
+        let current_epoch = self.clock.epoch;
+        let oldest_epoch = current_epoch.saturating_sub(STAKE_HISTORY_MAX_ENTRIES as u64);
+        let existing_epochs = self
+            .stake_history
+            .iter()
+            .map(|item| item.epoch)
+            .collect::<HashSet<_>>();
+
+        for epoch in oldest_epoch..current_epoch {
+            if !existing_epochs.contains(&epoch) {
+                self.stake_history.add(epoch, DEFAULT_STAKE_HISTORY_ENTRY);
+            }
+        }
     }
 
     pub(crate) fn maybe_create_sysvar_account(&self, pubkey: &Pubkey) -> Option<Account> {
@@ -121,11 +158,8 @@ impl Sysvars {
             )
         } else if pubkey.eq(&stake_history::id()) {
             Some(
-                self.sysvar_account(
-                    stake_history::id(),
-                    wincode::serialize(&self.stake_history).unwrap(),
-                )
-                .1,
+                self.sysvar_account(stake_history::id(), self.stake_history_data())
+                    .1,
             )
         } else if pubkey.eq(&RecentBlockhashes::id()) {
             Some(
@@ -184,10 +218,7 @@ impl Sysvars {
 
     /// Get the key and account for the stake history sysvar.
     pub fn keyed_account_for_stake_history_sysvar(&self) -> (Pubkey, Account) {
-        self.sysvar_account(
-            stake_history::id(),
-            wincode::serialize(&self.stake_history).unwrap(),
-        )
+        self.sysvar_account(stake_history::id(), self.stake_history_data())
     }
 
     /// Get the key and account for the recent blockhashes sysvar.
@@ -213,7 +244,9 @@ impl Sysvars {
 
     /// Warp the test environment to a slot by updating sysvars.
     pub fn warp_to_slot(&mut self, slot: Slot) {
-        let slot_delta = slot.saturating_sub(self.clock.slot);
+        let slot_delta = slot
+            .checked_sub(self.clock.slot)
+            .or_panic_with(MolluskError::WarpBackwards(self.clock.slot, slot));
 
         // First update `Clock`.
         let epoch = self.epoch_schedule.get_epoch(slot);
@@ -224,6 +257,9 @@ impl Sysvars {
             leader_schedule_epoch,
             ..self.clock
         };
+
+        // Then update `StakeHistory`.
+        self.fill_stake_history();
 
         // Then update `SlotHashes`.
         if slot_delta > SLOT_HASHES_MAX_ENTRIES as u64 {
@@ -285,7 +321,7 @@ impl Sysvars {
                 set_sysvar(&wincode::serialize(&self.slot_hashes).unwrap());
             }
             if pubkey.eq(&stake_history::id()) {
-                set_sysvar(&wincode::serialize(&self.stake_history).unwrap());
+                set_sysvar(&self.stake_history_data());
             }
             if pubkey.eq(&RecentBlockhashes::id()) {
                 set_sysvar(&wincode::serialize(&self.recent_blockhashes).unwrap());
@@ -331,7 +367,7 @@ impl From<&Sysvars> for SysvarCache {
                 set_sysvar(&wincode::serialize(&mollusk_cache.slot_hashes).unwrap());
             }
             if pubkey.eq(&stake_history::id()) {
-                set_sysvar(&wincode::serialize(&mollusk_cache.stake_history).unwrap());
+                set_sysvar(&mollusk_cache.stake_history_data());
             }
             if pubkey.eq(&RecentBlockhashes::id()) {
                 set_sysvar(&wincode::serialize(&mollusk_cache.recent_blockhashes).unwrap());
@@ -343,7 +379,7 @@ impl From<&Sysvars> for SysvarCache {
 
 #[cfg(test)]
 mod tests {
-    use {super::*, solana_stake_history::StakeHistoryEntry, std::ops::Deref};
+    use {super::*, std::ops::Deref};
 
     #[test]
     fn test_warp_to_slot() {
@@ -377,6 +413,62 @@ mod tests {
         warp_and_check(200);
         warp_and_check(4_000);
         warp_and_check(800_000);
+    }
+
+    #[test]
+    #[should_panic(expected = "Cannot warp backwards from slot 200 to slot 199")]
+    fn test_warp_to_slot_backwards() {
+        let mut sysvars = Sysvars::default();
+        sysvars.warp_to_slot(200);
+        sysvars.warp_to_slot(200);
+        sysvars.warp_to_slot(199);
+    }
+
+    #[test]
+    fn test_stake_history() {
+        let mut sysvars = Sysvars::default();
+        let slots_per_epoch = sysvars.epoch_schedule.slots_per_epoch;
+
+        assert!(sysvars.stake_history.is_empty());
+        assert_eq!(sysvars.stake_history_data().len(), STAKE_HISTORY_SIZE);
+
+        let custom_entry = StakeHistoryEntry {
+            effective: 1,
+            activating: 2,
+            deactivating: 3,
+        };
+        sysvars.stake_history.add(1, custom_entry.clone());
+        sysvars.warp_to_slot(slots_per_epoch * 3);
+        assert_eq!(sysvars.clock.epoch, 3);
+        assert_eq!(
+            sysvars
+                .stake_history
+                .iter()
+                .map(|item| (item.epoch, item.entry.clone()))
+                .collect::<Vec<_>>(),
+            vec![
+                (2, DEFAULT_STAKE_HISTORY_ENTRY),
+                (1, custom_entry),
+                (0, DEFAULT_STAKE_HISTORY_ENTRY),
+            ],
+        );
+
+        sysvars.warp_to_slot(slots_per_epoch * 3 + 1);
+        assert_eq!(sysvars.stake_history.len(), 3);
+
+        sysvars.warp_to_slot(slots_per_epoch * 4);
+        assert_eq!(sysvars.stake_history.len(), 4);
+        assert_eq!(sysvars.stake_history.first().unwrap().epoch, 3);
+
+        sysvars.warp_to_slot(slots_per_epoch * 6);
+        assert_eq!(sysvars.stake_history.len(), 6);
+        assert_eq!(sysvars.stake_history.first().unwrap().epoch, 5);
+
+        sysvars.warp_to_slot(slots_per_epoch * 1_000);
+        assert_eq!(sysvars.stake_history.len(), STAKE_HISTORY_MAX_ENTRIES);
+        assert_eq!(sysvars.stake_history.first().unwrap().epoch, 999);
+        assert_eq!(sysvars.stake_history.last().unwrap().epoch, 488);
+        assert_eq!(sysvars.stake_history_data().len(), STAKE_HISTORY_SIZE);
     }
 
     #[test]
