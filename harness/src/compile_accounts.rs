@@ -2,13 +2,19 @@
 //! privilege handling, and program account stubbing.
 
 use {
+    agave_reserved_account_keys::ReservedAccountKeys,
     mollusk_svm_error::error::{MolluskError, MolluskPanic},
     solana_account::{Account, AccountSharedData, WritableAccount},
     solana_instruction::Instruction,
     solana_message::{LegacyMessage, Message, SanitizedMessage},
     solana_pubkey::Pubkey,
-    std::collections::HashSet,
+    std::{collections::HashSet, sync::LazyLock},
 };
+
+/// The keys the protocol reserves, which can never be write-locked. Built once,
+/// since accounts are compiled for every instruction.
+static RESERVED_ACCOUNT_KEYS: LazyLock<HashSet<Pubkey>> =
+    LazyLock::new(|| ReservedAccountKeys::default().active);
 
 pub fn compile_accounts<'a>(
     instructions: &[Instruction],
@@ -25,7 +31,8 @@ pub fn compile_accounts_with_payer<'a>(
     payer: Option<&Pubkey>,
 ) -> (SanitizedMessage, Vec<(Pubkey, AccountSharedData)>) {
     let message = Message::new(instructions, payer);
-    let sanitized_message = SanitizedMessage::Legacy(LegacyMessage::new(message, &HashSet::new()));
+    let sanitized_message =
+        SanitizedMessage::Legacy(LegacyMessage::new(message, &RESERVED_ACCOUNT_KEYS));
 
     let mut accounts: Vec<_> = accounts.collect();
 

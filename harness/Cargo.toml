@@ -51,6 +51,7 @@ serde = [
 [dependencies]
 agave-feature-set = { workspace = true, features = ["agave-unstable-api"], optional = true }
 agave-precompiles = { workspace = true, features = ["agave-unstable-api"], optional = true }
+agave-reserved-account-keys = { workspace = true, features = ["agave-unstable-api"] }
 bincode = { workspace = true }
 hex = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"], optional = true }

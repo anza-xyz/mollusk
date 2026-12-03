@@ -75,6 +75,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "agave-reserved-account-keys"
+version = "4.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "24917117cce9c9f55ac841610d6be4753eb6ffdecdc1957b3a782a3b47129884"
+dependencies = [
+ "agave-feature-set",
+ "solana-pubkey 4.3.0",
+ "solana-sdk-ids",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1921,6 +1932,7 @@ version = "0.18.0"
 dependencies = [
  "agave-feature-set",
  "agave-precompiles",
+ "agave-reserved-account-keys",
  "bincode",
  "criterion",
  "ed25519-dalek 2.1.1",

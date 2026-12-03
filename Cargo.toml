@@ -23,6 +23,7 @@ version = "0.18.0"
 [workspace.dependencies]
 agave-feature-set = "4.4.0"
 agave-precompiles = "4.4.0"
+agave-reserved-account-keys = "4.4.0"
 bincode = "1.3.3"
 bs58 = "0.5.1"
 chrono = "0.4.44"
