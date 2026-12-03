@@ -19,6 +19,9 @@ pub struct Effects {
     pub return_data: Vec<u8>,
     /// Resulting accounts with state, to be checked post-simulation.
     pub resulting_accounts: Vec<(Pubkey, Account)>,
+    /// Bincode-encoded `InstructionError` for results that `program_result`
+    /// cannot carry. Empty when not set.
+    pub instruction_error: Vec<u8>,
 }
 
 impl From<ProtoEffects> for Effects {
@@ -29,6 +32,7 @@ impl From<ProtoEffects> for Effects {
             program_result,
             return_data,
             resulting_accounts,
+            instruction_error,
         } = value;
 
         let resulting_accounts: Vec<(Pubkey, Account)> =
@@ -40,6 +44,7 @@ impl From<ProtoEffects> for Effects {
             program_result,
             return_data,
             resulting_accounts,
+            instruction_error,
         }
     }
 }
@@ -52,6 +57,7 @@ impl From<Effects> for ProtoEffects {
             program_result,
             return_data,
             resulting_accounts,
+            instruction_error,
         } = value;
 
         let resulting_accounts: Vec<ProtoAccount> =
@@ -63,6 +69,7 @@ impl From<Effects> for ProtoEffects {
             program_result,
             return_data,
             resulting_accounts,
+            instruction_error,
         }
     }
 }
@@ -73,4 +80,10 @@ pub(crate) fn hash_proto_effects(hasher: &mut Hasher, effects: &ProtoEffects) {
     hasher.hash(&effects.program_result.to_le_bytes());
     hasher.hash(&effects.return_data);
     crate::account::hash_proto_accounts(hasher, &effects.resulting_accounts);
+    // Fixture file names are derived from this hash, so two ejected errors
+    // that share a program_result must still hash apart. Hashed only when
+    // present, so fixtures without the field keep their existing hashes.
+    if !effects.instruction_error.is_empty() {
+        hasher.hash(&effects.instruction_error);
+    }
 }

@@ -71,6 +71,12 @@ message InstrEffects {
     // arbitrary order. The pubkey of each account is unique in this list. Each
     // account address must also be in the InstrContext.
     repeated AcctState resulting_accounts = 5;
+
+    // The bincode-encoded `InstructionError` for results that `program_result`
+    // cannot carry, i.e. errors with no `ProgramError` equivalent. Set only
+    // alongside `program_result`, which keeps its existing value. Empty when
+    // not set; readers then decode `program_result` alone.
+    bytes instruction_error = 6;
 }
 
 // An instruction processing test fixture.
