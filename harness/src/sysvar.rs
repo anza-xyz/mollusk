@@ -17,7 +17,9 @@ use {
         SIZE as STAKE_HISTORY_SIZE,
     },
     solana_sysvar::{
-        self, last_restart_slot::LastRestartSlot, recent_blockhashes::RecentBlockhashes,
+        self,
+        last_restart_slot::LastRestartSlot,
+        recent_blockhashes::{IterItem, RecentBlockhashes, MAX_ENTRIES},
     },
     solana_sysvar_id::SysvarId,
     std::collections::HashSet,
@@ -69,7 +71,7 @@ impl Default for Sysvars {
             rent,
             slot_hashes,
             stake_history: StakeHistory::default(),
-            recent_blockhashes: RecentBlockhashes::default(),
+            recent_blockhashes: RecentBlockhashes::from_iter([IterItem(0, &Hash::default(), 5000)]),
         }
     }
 }
@@ -240,6 +242,13 @@ impl Sysvars {
         ]
     }
 
+    pub(crate) fn blockhash(&self) -> Hash {
+        self.recent_blockhashes
+            .first()
+            .map(|entry| entry.blockhash)
+            .unwrap_or_default()
+    }
+
     /// Warp the test environment to a slot by updating sysvars.
     pub fn warp_to_slot(&mut self, slot: Slot) {
         let slot_delta = slot
@@ -286,6 +295,22 @@ impl Sysvars {
                 self.slot_hashes.add(slot, Hash::default());
             }
         }
+
+        // Then update `RecentBlockhashes`.
+        let mut blockhash = [0; 32];
+        blockhash[..8].copy_from_slice(&slot.to_le_bytes());
+        let blockhash = Hash::new_from_array(blockhash);
+        self.recent_blockhashes = RecentBlockhashes::from_iter(
+            std::iter::once(IterItem(0, &blockhash, 5000))
+                .chain(self.recent_blockhashes.iter().map(|entry| {
+                    IterItem(
+                        0,
+                        &entry.blockhash,
+                        entry.fee_calculator.lamports_per_signature,
+                    )
+                }))
+                .take(MAX_ENTRIES),
+        );
     }
 
     pub(crate) fn setup_sysvar_cache(&self, accounts: &[(Pubkey, Account)]) -> SysvarCache {
