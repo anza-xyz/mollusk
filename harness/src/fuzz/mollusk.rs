@@ -17,7 +17,6 @@ use {
     solana_pubkey::Pubkey,
     solana_slot_hashes::SlotHashes,
     solana_svm_feature_set::SVMFeatureSet,
-    solana_sysvar::last_restart_slot::LastRestartSlot,
 };
 
 impl From<&Sysvars> for FuzzSysvars {
@@ -31,6 +30,7 @@ impl From<&Sysvars> for FuzzSysvars {
             slot_hashes,
             stake_history: input.stake_history.clone(),
             recent_blockhashes: input.recent_blockhashes.clone(),
+            last_restart_slot: input.last_restart_slot.clone(),
         }
     }
 }
@@ -42,7 +42,7 @@ impl From<&FuzzSysvars> for Sysvars {
             clock: input.clock.clone(),
             epoch_rewards: input.epoch_rewards.clone(),
             epoch_schedule: input.epoch_schedule.clone(),
-            last_restart_slot: LastRestartSlot::default(),
+            last_restart_slot: input.last_restart_slot.clone(),
             rent: input.rent.clone(),
             slot_hashes,
             stake_history: input.stake_history.clone(),

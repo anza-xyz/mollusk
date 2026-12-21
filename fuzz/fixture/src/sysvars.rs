@@ -3,7 +3,8 @@
 use {
     super::proto::{
         Clock as ProtoClock, EpochRewards as ProtoEpochRewards,
-        EpochSchedule as ProtoEpochSchedule, RecentBlockhashEntry as ProtoRecentBlockhashEntry,
+        EpochSchedule as ProtoEpochSchedule, LastRestartSlot as ProtoLastRestartSlot,
+        RecentBlockhashEntry as ProtoRecentBlockhashEntry,
         RecentBlockhashes as ProtoRecentBlockhashes, Rent as ProtoRent,
         SlotHashEntry as ProtoSlotHashEntry, SlotHashes as ProtoSlotHashes,
         StakeHistory as ProtoStakeHistory, StakeHistoryEntry as ProtoStakeHistoryEntry,
@@ -17,7 +18,7 @@ use {
     solana_rent::Rent,
     solana_slot_hashes::{SlotHash, SlotHashes},
     solana_stake_history::{StakeHistory, StakeHistoryEntry, StakeHistoryItem},
-    solana_sysvar::recent_blockhashes::RecentBlockhashes,
+    solana_sysvar::{last_restart_slot::LastRestartSlot, recent_blockhashes::RecentBlockhashes},
 };
 
 /// A fixture of runtime sysvars.
@@ -37,6 +38,8 @@ pub struct Sysvars {
     pub stake_history: StakeHistory,
     /// `RecentBlockhashes` sysvar.
     pub recent_blockhashes: RecentBlockhashes,
+    /// `LastRestartSlot` sysvar.
+    pub last_restart_slot: LastRestartSlot,
 }
 
 impl Clone for Sysvars {
@@ -49,6 +52,7 @@ impl Clone for Sysvars {
             slot_hashes: SlotHashes::new(self.slot_hashes.slot_hashes()),
             stake_history: self.stake_history.clone(),
             recent_blockhashes: self.recent_blockhashes.clone(),
+            last_restart_slot: self.last_restart_slot.clone(),
         }
     }
 }
@@ -276,6 +280,22 @@ impl From<RecentBlockhashes> for ProtoRecentBlockhashes {
     }
 }
 
+// Last restart slot sysvar.
+impl From<ProtoLastRestartSlot> for LastRestartSlot {
+    fn from(value: ProtoLastRestartSlot) -> Self {
+        Self {
+            last_restart_slot: value.last_restart_slot,
+        }
+    }
+}
+impl From<LastRestartSlot> for ProtoLastRestartSlot {
+    fn from(value: LastRestartSlot) -> Self {
+        Self {
+            last_restart_slot: value.last_restart_slot,
+        }
+    }
+}
+
 // Sysvars.
 impl From<ProtoSysvars> for Sysvars {
     fn from(value: ProtoSysvars) -> Self {
@@ -287,6 +307,7 @@ impl From<ProtoSysvars> for Sysvars {
             slot_hashes: value.slot_hashes.map(Into::into).unwrap_or_default(),
             stake_history: value.stake_history.map(Into::into).unwrap_or_default(),
             recent_blockhashes: value.recent_blockhashes.map(Into::into).unwrap_or_default(),
+            last_restart_slot: value.last_restart_slot.map(Into::into).unwrap_or_default(),
         }
     }
 }
@@ -300,6 +321,7 @@ impl From<Sysvars> for ProtoSysvars {
             slot_hashes: Some(value.slot_hashes.into()),
             stake_history: Some(value.stake_history.into()),
             recent_blockhashes: Some(value.recent_blockhashes.into()),
+            last_restart_slot: Some(value.last_restart_slot.into()),
         }
     }
 }
@@ -362,6 +384,15 @@ pub(crate) fn hash_proto_sysvars(hasher: &mut Hasher, sysvars: &ProtoSysvars) {
         for entry in &recent_blockhashes.entries {
             hasher.hash(&entry.blockhash);
             hasher.hash(&entry.lamports_per_signature.to_le_bytes());
+        }
+    }
+    // LastRestartSlot
+    //
+    // Skipped when zero, so that fixtures from before this field was added
+    // keep their hash.
+    if let Some(last_restart_slot) = &sysvars.last_restart_slot {
+        if last_restart_slot.last_restart_slot != 0 {
+            hasher.hash(&last_restart_slot.last_restart_slot.to_le_bytes());
         }
     }
 }

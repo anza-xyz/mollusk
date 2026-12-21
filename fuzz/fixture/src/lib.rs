@@ -174,4 +174,36 @@ mod tests {
 
         assert_ne!(hash_without_return_data, hash_with_return_data);
     }
+
+    #[test]
+    fn test_last_restart_slot() {
+        let mut fixture = Fixture {
+            input: Context {
+                compute_budget: ComputeBudget::new_with_defaults(false),
+                feature_set: FeatureSet::default(),
+                sysvars: Sysvars::default(),
+                program_id: Pubkey::default(),
+                instruction_accounts: vec![],
+                instruction_data: vec![],
+                accounts: vec![],
+            },
+            output: Effects::default(),
+        };
+
+        // A fixture from before the field was added decodes to the default, and
+        // its hash doesn't change when it's ejected again.
+        let mut old_proto: InstrFixture = fixture.clone().into();
+        let old_sysvars = old_proto.input.as_mut().unwrap().sysvars.as_mut().unwrap();
+        old_sysvars.last_restart_slot = None;
+        let old_hash = old_proto.hash();
+        let decoded = Fixture::decode(&SerializableFixture::encode(&old_proto));
+        assert_eq!(decoded.input.sysvars, fixture.input.sysvars);
+        assert_eq!(produce_hash(&decoded), old_hash);
+
+        fixture.input.sysvars.last_restart_slot.last_restart_slot = 42;
+        let proto: InstrFixture = fixture.clone().into();
+        let decoded = Fixture::decode(&SerializableFixture::encode(&proto));
+        assert_eq!(decoded.input.sysvars, fixture.input.sysvars);
+        assert_ne!(proto.hash(), old_hash);
+    }
 }
