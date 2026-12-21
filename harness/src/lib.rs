@@ -396,6 +396,9 @@
 //!     pub instruction_data: Vec<u8>,
 //!     /// Input accounts with state.
 //!     pub accounts: Vec<(Pubkey, Account)>,
+//!     /// The epoch stake of each vote account. `None` for fixtures from before
+//!     /// this field was added.
+//!     pub epoch_stake: Option<HashMap<Pubkey, u64>>,
 //! }
 //! ```
 //!
@@ -1545,12 +1548,16 @@ impl Mollusk {
         let fuzz::mollusk::ParsedFixtureContext {
             accounts,
             compute_budget,
+            epoch_stake,
             feature_set,
             instruction,
             sysvars,
         } = fuzz::mollusk::parse_fixture_context(&fixture.input);
         self.set_compute_budget_and_feature_set(compute_budget, feature_set);
         *self.sysvars_mut() = sysvars;
+        if let Some(epoch_stake) = epoch_stake {
+            self.epoch_stake = epoch_stake;
+        }
         self.process_instruction(&instruction, &accounts)
     }
 

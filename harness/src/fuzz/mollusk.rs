@@ -5,7 +5,10 @@
 //! Only available when the `fuzz` feature is enabled.
 
 use {
-    crate::{feature_set::svm_feature_set_to_feature_set, sysvar::Sysvars, Mollusk},
+    crate::{
+        epoch_stake::EpochStake, feature_set::svm_feature_set_to_feature_set, sysvar::Sysvars,
+        Mollusk,
+    },
     mollusk_svm_fuzz_fixture::{
         context::Context as FuzzContext, effects::Effects as FuzzEffects,
         sysvars::Sysvars as FuzzSysvars, Fixture as FuzzFixture,
@@ -54,6 +57,8 @@ impl From<&FuzzSysvars> for Sysvars {
 pub struct ParsedFixtureContext {
     pub accounts: Vec<(Pubkey, Account)>,
     pub compute_budget: ComputeBudget,
+    /// `None` for fixtures from before epoch stake was added.
+    pub epoch_stake: Option<EpochStake>,
     pub feature_set: SVMFeatureSet,
     pub instruction: Instruction,
     pub sysvars: Sysvars,
@@ -62,6 +67,7 @@ pub struct ParsedFixtureContext {
 fn build_fixture_context(
     accounts: &[(Pubkey, Account)],
     compute_budget: &ComputeBudget,
+    epoch_stake: &EpochStake,
     feature_set: &SVMFeatureSet,
     instruction: &Instruction,
     sysvars: &Sysvars,
@@ -78,6 +84,7 @@ fn build_fixture_context(
         instruction_accounts,
         instruction_data,
         accounts,
+        epoch_stake: Some(epoch_stake.clone()),
     }
 }
 
@@ -90,6 +97,7 @@ pub(crate) fn parse_fixture_context(context: &FuzzContext) -> ParsedFixtureConte
         instruction_accounts,
         instruction_data,
         accounts,
+        epoch_stake,
     } = context;
 
     let instruction =
@@ -98,6 +106,7 @@ pub(crate) fn parse_fixture_context(context: &FuzzContext) -> ParsedFixtureConte
     ParsedFixtureContext {
         accounts: accounts.clone(),
         compute_budget: *compute_budget,
+        epoch_stake: epoch_stake.clone(),
         feature_set: feature_set.runtime_features(),
         instruction,
         sysvars: sysvars.into(),
@@ -113,6 +122,7 @@ pub fn build_fixture_from_mollusk_test(
     let input = build_fixture_context(
         accounts,
         &mollusk.compute_budget,
+        &mollusk.epoch_stake,
         &mollusk.feature_set,
         instruction,
         &mollusk.sysvars,

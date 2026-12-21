@@ -1,5 +1,7 @@
 #![cfg(any(feature = "fuzz", feature = "fuzz-fd"))]
 
+#[cfg(feature = "fuzz")]
+use solana_instruction::{AccountMeta, Instruction};
 use {
     mollusk_svm::{result::Compare, Mollusk},
     solana_account::Account,
@@ -84,6 +86,45 @@ fn test_mollusk_fixture_keeps_last_restart_slot() {
     let (context, _) = mollusk_svm::fuzz::mollusk::load_fixture(&fixture);
 
     assert_eq!(context.sysvars.last_restart_slot.last_restart_slot, 42);
+}
+
+#[cfg(feature = "fuzz")]
+#[test]
+fn test_mollusk_fixture_keeps_epoch_stake() {
+    std::env::set_var("SBF_OUT_DIR", "../target/deploy");
+
+    // Writes the total stake and the stake of the given vote account to `key`.
+    let program_id = Pubkey::new_unique();
+    let new_mollusk = || Mollusk::new(&program_id, "test_program_epoch_stake");
+
+    let key = Pubkey::new_unique();
+    let vote_address = Pubkey::new_unique();
+    let instruction = Instruction::new_with_bytes(
+        program_id,
+        &vote_address.to_bytes(),
+        vec![AccountMeta::new(key, false)],
+    );
+    let accounts = [(key, Account::new(1_000, 16, &program_id))];
+
+    let mut mollusk = new_mollusk();
+    mollusk.epoch_stake.insert(vote_address, 5_000);
+    mollusk.epoch_stake.insert(Pubkey::new_unique(), 2_000);
+    let result = mollusk.process_instruction(&instruction, &accounts);
+
+    let mut fixture = mollusk_svm::fuzz::mollusk::build_fixture_from_mollusk_test(
+        &mollusk,
+        &instruction,
+        &accounts,
+        &result,
+    );
+
+    let mut replay = new_mollusk();
+    replay.process_and_validate_fixture(&fixture);
+    assert_eq!(replay.epoch_stake, mollusk.epoch_stake);
+
+    // A fixture without the field uses the stake already set on `Mollusk`.
+    fixture.input.epoch_stake = None;
+    mollusk.process_and_validate_fixture(&fixture);
 }
 
 #[cfg(feature = "fuzz")]

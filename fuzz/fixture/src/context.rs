@@ -2,7 +2,10 @@
 
 use {
     crate::{
-        proto::{InstrAcct as ProtoInstructionAccount, InstrContext as ProtoContext},
+        proto::{
+            EpochStake as ProtoEpochStake, EpochStakeEntry as ProtoEpochStakeEntry,
+            InstrAcct as ProtoInstructionAccount, InstrContext as ProtoContext,
+        },
         sysvars::Sysvars,
     },
     agave_feature_set::FeatureSet,
@@ -11,6 +14,7 @@ use {
     solana_instruction::AccountMeta,
     solana_keccak_hasher::Hasher,
     solana_pubkey::Pubkey,
+    std::collections::HashMap,
 };
 
 /// Instruction context fixture.
@@ -30,6 +34,42 @@ pub struct Context {
     pub instruction_data: Vec<u8>,
     /// Input accounts with state.
     pub accounts: Vec<(Pubkey, Account)>,
+    /// The epoch stake of each vote account. `None` for fixtures from before
+    /// this field was added.
+    pub epoch_stake: Option<HashMap<Pubkey, u64>>,
+}
+
+fn epoch_stake_from_proto(value: ProtoEpochStake) -> HashMap<Pubkey, u64> {
+    value
+        .entries
+        .into_iter()
+        .map(
+            |ProtoEpochStakeEntry {
+                 vote_address,
+                 stake,
+             }| {
+                let vote_address_bytes: [u8; 32] = vote_address
+                    .try_into()
+                    .expect("Invalid bytes for vote address");
+                (Pubkey::new_from_array(vote_address_bytes), stake)
+            },
+        )
+        .collect()
+}
+
+fn epoch_stake_to_proto(value: HashMap<Pubkey, u64>) -> ProtoEpochStake {
+    // Sorted, so that the fixture and its hash don't depend on the map's order.
+    let mut stakes: Vec<_> = value.into_iter().collect();
+    stakes.sort_unstable();
+    ProtoEpochStake {
+        entries: stakes
+            .into_iter()
+            .map(|(vote_address, stake)| ProtoEpochStakeEntry {
+                vote_address: vote_address.to_bytes().to_vec(),
+                stake,
+            })
+            .collect(),
+    }
 }
 
 impl From<ProtoContext> for Context {
@@ -80,6 +120,7 @@ impl From<ProtoContext> for Context {
             instruction_accounts,
             instruction_data: value.data,
             accounts,
+            epoch_stake: value.epoch_stake.map(epoch_stake_from_proto),
         }
     }
 }
@@ -119,6 +160,7 @@ impl From<Context> for ProtoContext {
             instr_accounts,
             data: value.instruction_data,
             accounts,
+            epoch_stake: value.epoch_stake.map(epoch_stake_to_proto),
         }
     }
 }
@@ -141,6 +183,14 @@ pub(crate) fn hash_proto_context(hasher: &mut Hasher, context: &ProtoContext) {
     }
     hasher.hash(&context.data);
     crate::account::hash_proto_accounts(hasher, &context.accounts);
+    // Adds nothing when there is no stake, so that fixtures from before this
+    // field was added keep their hash.
+    if let Some(epoch_stake) = &context.epoch_stake {
+        for entry in &epoch_stake.entries {
+            hasher.hash(&entry.vote_address);
+            hasher.hash(&entry.stake.to_le_bytes());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -172,6 +222,7 @@ mod tests {
             instr_accounts: vec![],
             data: vec![],
             accounts: vec![],
+            epoch_stake: None,
         }
     }
 
