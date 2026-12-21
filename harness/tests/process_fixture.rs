@@ -60,6 +60,34 @@ fn test_process_mollusk() {
 
 #[cfg(feature = "fuzz")]
 #[test]
+fn test_mollusk_fixture_keeps_last_restart_slot() {
+    let mut mollusk = Mollusk::default();
+    mollusk.sysvars_mut().last_restart_slot.last_restart_slot = 42;
+
+    let sender = Pubkey::new_unique();
+    let recipient = Pubkey::new_unique();
+    let system_account = Account::new(BASE_LAMPORTS, 0, &solana_sdk_ids::system_program::id());
+    let accounts = [
+        (sender, system_account.clone()),
+        (recipient, system_account),
+    ];
+
+    let instruction = solana_system_interface::instruction::transfer(&sender, &recipient, 1);
+    let result = mollusk.process_instruction(&instruction, &accounts);
+
+    let fixture = mollusk_svm::fuzz::mollusk::build_fixture_from_mollusk_test(
+        &mollusk,
+        &instruction,
+        &accounts,
+        &result,
+    );
+    let (context, _) = mollusk_svm::fuzz::mollusk::load_fixture(&fixture);
+
+    assert_eq!(context.sysvars.last_restart_slot.last_restart_slot, 42);
+}
+
+#[cfg(feature = "fuzz")]
+#[test]
 #[should_panic(expected = "Expected: `[1, 2, 3]`")]
 fn test_partially_validate_mollusk_reports_fixture_as_expected() {
     let mut mollusk = Mollusk::default();

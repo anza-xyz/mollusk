@@ -72,6 +72,11 @@ message RecentBlockhashes {
     repeated RecentBlockhashEntry entries = 1;
 }
 
+// The `LastRestartSlot` sysvar.
+message LastRestartSlot {
+    uint64 last_restart_slot = 1;
+}
+
 // The sysvar context.
 message SysvarContext {
     Clock clock = 1;
@@ -81,4 +86,5 @@ message SysvarContext {
     SlotHashes slot_hashes = 5;
     StakeHistory stake_history = 6;
     RecentBlockhashes recent_blockhashes = 7;
+    LastRestartSlot last_restart_slot = 8;
 }
