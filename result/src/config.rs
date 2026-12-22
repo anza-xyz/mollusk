@@ -24,7 +24,7 @@ macro_rules! compare {
     ($c:expr, $check:expr, $left:expr, $right:expr $(,)?) => {{
         if $left != $right {
             let msg = format!(
-                "CHECK FAILED: {}\n  Expected: `{:?}`,\n Got: `{:?}`",
+                "CHECK FAILED: {}\n  Expected: `{:?}`,\n       Got: `{:?}`",
                 $check, $left, $right
             );
             if $c.panic {
@@ -83,5 +83,11 @@ mod tests {
             &mut compared
         ));
         assert_eq!(compared, 3);
+    }
+
+    #[test]
+    #[should_panic(expected = "  Expected: `[1, 2, 3]`,\n       Got: `[1, 2, 4]`")]
+    fn compare_aligns_expected_and_got() {
+        compare!(Config::default(), "value", [1, 2, 3], [1, 2, 4]);
     }
 }
