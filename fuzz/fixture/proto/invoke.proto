@@ -31,6 +31,17 @@ message InstrAcct {
     bool is_writable = 3;
 }
 
+// The active stake of a vote account in the current epoch.
+message EpochStakeEntry {
+    bytes vote_address = 1;
+    uint64 stake = 2;
+}
+
+// The stakes served by the `sol_get_epoch_stake` syscall.
+message EpochStake {
+    repeated EpochStakeEntry entries = 1;
+}
+
 // The execution context of an instruction. Contains all required
 // information to independently replay an instruction.
 message InstrContext {
@@ -51,6 +62,9 @@ message InstrContext {
 
     // Account state accessed by the instruction.
     repeated AcctState accounts = 7;
+
+    // Epoch stakes. Not set in fixtures from before this field was added.
+    EpochStake epoch_stake = 8;
 }
 
 // The results of executing an InstrContext.

@@ -101,6 +101,7 @@ mod tests {
         solana_instruction::AccountMeta,
         solana_keccak_hasher::Hash,
         solana_pubkey::Pubkey,
+        std::collections::HashMap,
     };
 
     fn produce_hash(fixture: &Fixture) -> Hash {
@@ -137,6 +138,7 @@ mod tests {
             instruction_accounts,
             instruction_data,
             accounts,
+            epoch_stake: None,
         };
         let effects = Effects::default();
 
@@ -164,6 +166,7 @@ mod tests {
                 instruction_accounts: vec![],
                 instruction_data: vec![],
                 accounts: vec![],
+                epoch_stake: None,
             },
             output: Effects::default(),
         };
@@ -186,6 +189,7 @@ mod tests {
                 instruction_accounts: vec![],
                 instruction_data: vec![],
                 accounts: vec![],
+                epoch_stake: None,
             },
             output: Effects::default(),
         };
@@ -205,5 +209,44 @@ mod tests {
         let decoded = Fixture::decode(&SerializableFixture::encode(&proto));
         assert_eq!(decoded.input.sysvars, fixture.input.sysvars);
         assert_ne!(proto.hash(), old_hash);
+    }
+
+    #[test]
+    fn test_epoch_stake() {
+        let fixture_with = |epoch_stake| Fixture {
+            input: Context {
+                compute_budget: ComputeBudget::new_with_defaults(false),
+                feature_set: FeatureSet::default(),
+                sysvars: Sysvars::default(),
+                program_id: Pubkey::default(),
+                instruction_accounts: vec![],
+                instruction_data: vec![],
+                accounts: vec![],
+                epoch_stake,
+            },
+            output: Effects::default(),
+        };
+        let round_trip = |fixture: &Fixture| {
+            let proto: InstrFixture = fixture.clone().into();
+            Fixture::decode(&SerializableFixture::encode(&proto))
+        };
+
+        // A fixture from before the field was added stays without it, and has
+        // the same hash as one with no stake.
+        let old = fixture_with(None);
+        let empty = fixture_with(Some(HashMap::new()));
+        assert_eq!(round_trip(&old), old);
+        assert_eq!(round_trip(&empty), empty);
+        assert_eq!(produce_hash(&old), produce_hash(&empty));
+
+        // The hash doesn't depend on the order of the map.
+        let stakes: Vec<_> = (1..=32)
+            .map(|i| (Pubkey::new_from_array([i; 32]), u64::from(i)))
+            .collect();
+        let staked = fixture_with(Some(stakes.iter().copied().collect()));
+        let reversed = fixture_with(Some(stakes.iter().rev().copied().collect()));
+        assert_eq!(round_trip(&staked), staked);
+        assert_eq!(produce_hash(&staked), produce_hash(&reversed));
+        assert_ne!(produce_hash(&staked), produce_hash(&old));
     }
 }
