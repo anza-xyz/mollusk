@@ -273,16 +273,14 @@ impl Sysvars {
 
             self.slot_hashes = SlotHashes::new(&slot_hash_entries);
         } else {
-            let i = if let Some(most_recent_slot_hash) = self.slot_hashes.first() {
-                most_recent_slot_hash.slot
-            } else {
-                // By default, this zero is never used, but a user can overwrite
-                // `SlotHashes`.
-                0
-            };
+            let oldest = slot.saturating_sub(SLOT_HASHES_MAX_ENTRIES as u64);
+            let first_missing = self
+                .slot_hashes
+                .first()
+                .map_or(0, |entry| entry.slot.saturating_add(1));
             // Don't include the target slot, since it will become the "current"
             // slot.
-            for slot in i..slot {
+            for slot in first_missing.max(oldest)..slot {
                 self.slot_hashes.add(slot, Hash::default());
             }
         }
@@ -411,6 +409,38 @@ mod tests {
         warp_and_check(200);
         warp_and_check(4_000);
         warp_and_check(800_000);
+    }
+
+    #[test]
+    fn test_warp_to_slot_keeps_existing_slot_hashes() {
+        let hash = Hash::new_from_array([7; 32]);
+        let mut sysvars = Sysvars::default();
+        sysvars.clock.slot = 101;
+        sysvars.slot_hashes = SlotHashes::new(&[SlotHash::from((100, hash))]);
+
+        sysvars.warp_to_slot(102);
+
+        assert_eq!(sysvars.slot_hashes.get(&100), Some(&hash));
+        assert_eq!(sysvars.slot_hashes.get(&101), Some(&Hash::default()));
+    }
+
+    #[test]
+    fn test_warp_to_slot_after_setting_clock() {
+        let slot = 380_000_000;
+        let mut sysvars = Sysvars::default();
+        sysvars.clock.slot = slot;
+
+        sysvars.warp_to_slot(slot + 1);
+
+        assert_eq!(sysvars.slot_hashes.len(), SLOT_HASHES_MAX_ENTRIES);
+        assert_eq!(
+            sysvars.slot_hashes.first(),
+            Some(&SlotHash::from((slot, Hash::default()))),
+        );
+        assert_eq!(
+            sysvars.slot_hashes.last().map(|entry| entry.slot),
+            Some(slot + 1 - SLOT_HASHES_MAX_ENTRIES as u64),
+        );
     }
 
     #[test]
