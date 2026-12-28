@@ -784,6 +784,15 @@ impl Mollusk {
         }
     }
 
+    /// The `Rent` sysvar to process instructions with, honoring any `Rent`
+    /// sysvar account passed in `accounts`.
+    fn effective_rent(&self, sysvar_cache: &SysvarCache) -> Rent {
+        sysvar_cache
+            .get_rent()
+            .map(|rent| rent.as_ref().clone())
+            .unwrap_or_else(|_| self.sysvars.rent.clone())
+    }
+
     /// Warp the test environment to a slot by updating sysvars.
     pub fn warp_to_slot(&mut self, slot: u64) {
         self.sysvars_mut().warp_to_slot(slot);
@@ -836,10 +845,11 @@ impl Mollusk {
         &self,
         transaction_accounts: Vec<(Pubkey, AccountSharedData)>,
         number_of_top_level_instructions: usize,
+        rent: Rent,
     ) -> TransactionContext<'_> {
         TransactionContext::new_with_feature_flags(
             transaction_accounts,
-            self.sysvars.rent.clone(),
+            rent,
             self.compute_budget.max_instruction_stack_depth,
             self.compute_budget.max_instruction_trace_length,
             number_of_top_level_instructions,
@@ -896,6 +906,7 @@ impl Mollusk {
         &self,
         transaction_context: &TransactionContext,
         accounts: &[(Pubkey, Account)],
+        rent: &Rent,
         committed: bool,
     ) -> (Vec<(Pubkey, Account)>, Result<(), TransactionError>) {
         if !committed {
@@ -904,7 +915,7 @@ impl Mollusk {
         let resulting_accounts =
             Self::deconstruct_resulting_accounts(transaction_context, accounts);
         let rent_result = rent::check_transitions(
-            &self.sysvars.rent,
+            rent,
             &self.config,
             self.feature_set.relax_post_exec_min_balance_check,
             accounts,
@@ -1071,6 +1082,7 @@ impl Mollusk {
         accounts: &[(Pubkey, Account)],
         fallback_accounts: &[(Pubkey, Account)],
         sysvar_cache: &SysvarCache,
+        rent: &Rent,
     ) -> InstructionResult {
         let (sanitized_message, transaction_accounts) = crate::compile_accounts::compile_accounts(
             std::slice::from_ref(instruction),
@@ -1078,7 +1090,8 @@ impl Mollusk {
             fallback_accounts,
         );
 
-        let mut transaction_context = self.create_transaction_context(transaction_accounts, 1);
+        let mut transaction_context =
+            self.create_transaction_context(transaction_accounts, 1, rent.clone());
 
         let message_result = self.process_transaction_message(
             &sanitized_message,
@@ -1089,6 +1102,7 @@ impl Mollusk {
         let (resulting_accounts, rent_result) = self.resulting_accounts(
             &transaction_context,
             accounts,
+            rent,
             message_result.raw_result.is_ok(),
         );
 
@@ -1165,8 +1179,10 @@ impl Mollusk {
             &fallback_accounts,
         );
 
-        let mut transaction_context = self.create_transaction_context(transaction_accounts, 1);
         let sysvar_cache = self.sysvar_cache_for(accounts);
+        let rent = self.effective_rent(&sysvar_cache);
+        let mut transaction_context =
+            self.create_transaction_context(transaction_accounts, 1, rent.clone());
 
         let message_result = self.process_transaction_message(
             &sanitized_message,
@@ -1177,6 +1193,7 @@ impl Mollusk {
         let (resulting_accounts, rent_result) = self.resulting_accounts(
             &transaction_context,
             accounts,
+            &rent,
             message_result.raw_result.is_ok(),
         );
 
@@ -1280,6 +1297,7 @@ impl Mollusk {
             self.get_account_fallbacks(instructions.iter().map(|ix| &ix.program_id), accounts);
 
         let sysvar_cache = self.sysvar_cache_for(accounts);
+        let rent = self.effective_rent(&sysvar_cache);
 
         for instruction in instructions.iter() {
             let this_result = self.process_instruction_chain_element(
@@ -1287,6 +1305,7 @@ impl Mollusk {
                 &composite_result.resulting_accounts,
                 &fallback_accounts,
                 &sysvar_cache,
+                &rent,
             );
 
             composite_result.absorb(this_result);
@@ -1336,9 +1355,10 @@ impl Mollusk {
                 payer,
             );
 
-        let mut transaction_context =
-            self.create_transaction_context(transaction_accounts, instructions.len());
         let sysvar_cache = self.sysvar_cache_for(accounts);
+        let rent = self.effective_rent(&sysvar_cache);
+        let mut transaction_context =
+            self.create_transaction_context(transaction_accounts, instructions.len(), rent.clone());
 
         let message_result = self.process_transaction_message(
             &sanitized_message,
@@ -1349,6 +1369,7 @@ impl Mollusk {
         let (resulting_accounts, rent_result) = self.resulting_accounts(
             &transaction_context,
             accounts,
+            &rent,
             message_result.raw_result.is_ok(),
         );
 
@@ -1469,6 +1490,7 @@ impl Mollusk {
             self.get_account_fallbacks(instructions.iter().map(|(ix, _)| &ix.program_id), accounts);
 
         let sysvar_cache = self.sysvar_cache_for(accounts);
+        let rent = self.effective_rent(&sysvar_cache);
 
         for (instruction, checks) in instructions.iter() {
             let this_result = self.process_instruction_chain_element(
@@ -1476,6 +1498,7 @@ impl Mollusk {
                 &composite_result.resulting_accounts,
                 &fallback_accounts,
                 &sysvar_cache,
+                &rent,
             );
 
             this_result.run_checks(checks, &self.config);
