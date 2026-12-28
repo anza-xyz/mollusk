@@ -948,6 +948,11 @@ impl Mollusk {
         let mut timings = ExecuteTimings::default();
 
         let mut program_cache = self.program_cache.cache();
+        // Programs modified by earlier transactions, to restore if this one fails.
+        let earlier_modifications = program_cache.drain_modified_entries();
+        for (program_id, entry) in &earlier_modifications {
+            program_cache.store_modified_entry(*program_id, entry.clone());
+        }
         let callback = MolluskInvokeContextCallback {
             epoch_stake: &self.epoch_stake,
             feature_set: &self.feature_set,
@@ -1043,6 +1048,13 @@ impl Mollusk {
                     err,
                 ));
                 break;
+            }
+        }
+
+        if raw_result.is_err() {
+            program_cache.drain_modified_entries();
+            for (program_id, entry) in earlier_modifications {
+                program_cache.store_modified_entry(program_id, entry);
             }
         }
 
