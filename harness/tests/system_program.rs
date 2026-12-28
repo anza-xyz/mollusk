@@ -165,3 +165,43 @@ fn test_transfer_swap_program_account() {
     // provided one. Now it uses the provided account if available.
     let _result = Mollusk::default().process_instruction(&instruction, &accounts);
 }
+
+#[test]
+fn test_nonce_account() {
+    let mut mollusk = Mollusk::default();
+    let nonce = Pubkey::new_unique();
+    let lamports = mollusk.sysvars().rent.minimum_balance(80);
+
+    let initialize = &solana_system_interface::instruction::create_nonce_account(
+        &nonce, &nonce, &nonce, lamports,
+    )[1];
+    let advance = solana_system_interface::instruction::advance_nonce_account(&nonce, &nonce);
+
+    let result = mollusk.process_and_validate_instruction(
+        initialize,
+        &[
+            (
+                nonce,
+                Account::new(lamports, 80, &solana_sdk_ids::system_program::id()),
+            ),
+            mollusk
+                .sysvars()
+                .keyed_account_for_recent_blockhashes_sysvar(),
+            mollusk.sysvars().keyed_account_for_rent_sysvar(),
+        ],
+        &[Check::success()],
+    );
+    let nonce_account = result.get_account(&nonce).unwrap().clone();
+
+    mollusk.warp_to_slot(1);
+    mollusk.process_and_validate_instruction(
+        &advance,
+        &[
+            (nonce, nonce_account),
+            mollusk
+                .sysvars()
+                .keyed_account_for_recent_blockhashes_sysvar(),
+        ],
+        &[Check::success()],
+    );
+}

@@ -481,7 +481,6 @@ use {
     solana_account::{Account, AccountSharedData, ReadableAccount},
     solana_clock::Clock,
     solana_compute_budget::compute_budget::ComputeBudget,
-    solana_hash::Hash,
     solana_instruction::{AccountMeta, Instruction},
     solana_instruction_error::InstructionError,
     solana_message::SanitizedMessage,
@@ -962,7 +961,7 @@ impl Mollusk {
             transaction_context,
             &mut program_cache,
             EnvironmentConfig::new(
-                Hash::default(),
+                self.sysvars.blockhash(),
                 /* blockhash_lamports_per_signature */ 5000, // The default value
                 /* alpenglow_migration_succeeded */ false,
                 &callback,
