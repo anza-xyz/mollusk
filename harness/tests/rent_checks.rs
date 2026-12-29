@@ -3,13 +3,14 @@
 use {
     mollusk_svm::{
         result::{types::TransactionProgramResult, Check},
+        sysvar::Sysvars,
         Mollusk,
     },
     solana_account::Account,
     solana_instruction::{AccountMeta, Instruction},
     solana_program_error::ProgramError,
     solana_pubkey::Pubkey,
-    solana_rent::Rent,
+    solana_rent::{Rent, DEFAULT_LAMPORTS_PER_BYTE},
     solana_system_interface::instruction::transfer,
     solana_transaction_error::TransactionError,
 };
@@ -201,5 +202,68 @@ fn test_draining_rent_exempt_account_with_data_passes() {
                 .lamports(destination_lamports + source_lamports)
                 .build(),
         ],
+    );
+}
+
+fn rent_sysvar_account(lamports_per_byte: u64) -> (Pubkey, Account) {
+    Sysvars {
+        rent: Rent::with_lamports_per_byte(lamports_per_byte),
+        ..Default::default()
+    }
+    .keyed_account_for_rent_sysvar()
+}
+
+#[test]
+fn test_rent_sysvar_account_override_lower_minimum() {
+    let sender = Pubkey::new_unique();
+    let recipient = Pubkey::new_unique();
+    let custom_min = Rent::with_lamports_per_byte(1_000).minimum_balance(0);
+    assert!(custom_min < exempt_minimum());
+
+    let instruction = transfer(&sender, &recipient, custom_min);
+    let accounts = [
+        (sender, system_account(exempt_minimum() * 2)),
+        (recipient, Account::default()),
+        rent_sysvar_account(1_000),
+    ];
+    let checks = [
+        Check::success(),
+        Check::account(&recipient).lamports(custom_min).build(),
+    ];
+
+    let mollusk = Mollusk::default();
+    mollusk.process_and_validate_instruction(&instruction, &accounts, &checks);
+    mollusk.process_and_validate_instruction_chain(&[(&instruction, &checks)], &accounts);
+    mollusk.process_and_validate_transaction_instructions(&[instruction], &accounts, &checks, None);
+}
+
+#[test]
+fn test_rent_sysvar_account_override_higher_minimum() {
+    let sender = Pubkey::new_unique();
+    let recipient = Pubkey::new_unique();
+
+    let instruction = transfer(&sender, &recipient, exempt_minimum());
+    let accounts = [
+        (sender, system_account(exempt_minimum() * 4)),
+        (recipient, Account::default()),
+        rent_sysvar_account(DEFAULT_LAMPORTS_PER_BYTE * 2),
+    ];
+
+    let mut mollusk = Mollusk::default();
+    mollusk.config.panic = false;
+
+    let result = mollusk.process_and_validate_instruction(&instruction, &accounts, &[]);
+    assert!(result.run_checks(
+        &[Check::err(ProgramError::AccountNotRentExempt)],
+        &mollusk.config
+    ));
+
+    let tx_result =
+        mollusk.process_and_validate_transaction_instructions(&[instruction], &accounts, &[], None);
+    assert_eq!(
+        tx_result.program_result,
+        TransactionProgramResult::TransactionError(TransactionError::InsufficientFundsForRent {
+            account_index: 1
+        })
     );
 }
