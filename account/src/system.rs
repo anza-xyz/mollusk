@@ -11,7 +11,7 @@ use {
 /// A System account.
 pub struct System {
     address: Pubkey,
-    space: usize,
+    data: Vec<u8>,
     lamports: Lamports,
 }
 
@@ -21,12 +21,19 @@ impl System {
         Self {
             address,
             lamports: Lamports::Exactly(0),
-            space: 0,
+            data: Vec::new(),
         }
     }
 
+    /// Resize the data to `space` bytes, truncating it or extending it with
+    /// zeroes.
     pub fn space(mut self, space: usize) -> Self {
-        self.space = space;
+        self.data.resize(space, 0);
+        self
+    }
+
+    pub fn data(mut self, data: Vec<u8>) -> Self {
+        self.data = data;
         self
     }
 
@@ -49,18 +56,17 @@ impl From<System> for (Pubkey, Account) {
     fn from(
         System {
             address,
-            space,
+            data,
             lamports,
         }: System,
     ) -> Self {
-        (
-            address,
-            Account::new(
-                lamports.resolve(space),
-                space,
-                &solana_sdk_ids::system_program::id(),
-            ),
-        )
+        let mut account = Account::new(
+            lamports.resolve(data.len()),
+            data.len(),
+            &solana_sdk_ids::system_program::id(),
+        );
+        account.data = data;
+        (address, account)
     }
 }
 
@@ -72,8 +78,33 @@ impl TryFrom<(Pubkey, Account)> for System {
 
         Ok(Self {
             address,
-            space: account.data.len(),
+            data: account.data,
             lamports: Lamports::Exactly(account.lamports),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_round_trip_preserves_data() {
+        // A nonce account is system-owned and carries its state in 80 bytes
+        // of data, so a round trip must not zero it out.
+        let address = Pubkey::new_unique();
+        let data: Vec<u8> = (0..80u8).collect();
+        let account = Account {
+            lamports: 1_447_680,
+            data,
+            owner: solana_sdk_ids::system_program::id(),
+            executable: false,
+            rent_epoch: 0,
+        };
+
+        let round_tripped =
+            <(Pubkey, Account)>::from(System::try_from((address, account.clone())).unwrap());
+
+        assert_eq!(round_tripped, (address, account));
     }
 }
