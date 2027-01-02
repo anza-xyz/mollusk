@@ -488,6 +488,7 @@ use {
     solana_program_runtime::{
         invoke_context::{EnvironmentConfig, InvokeContext},
         loaded_programs::ProgramRuntimeEnvironments,
+        program_cache_entry::DELAY_VISIBILITY_SLOT_OFFSET,
         sysvar_cache::SysvarCache,
     },
     solana_pubkey::Pubkey,
@@ -948,6 +949,11 @@ impl Mollusk {
         let mut timings = ExecuteTimings::default();
 
         let mut program_cache = self.program_cache.cache();
+        // The loader requires the cache to be at the clock's slot. Programs
+        // added at slot 0 only become visible at
+        // `DELAY_VISIBILITY_SLOT_OFFSET`.
+        let clock_slot = sysvar_cache.get_clock().map_or(0, |clock| clock.slot);
+        program_cache.set_slot_for_tests(clock_slot.max(DELAY_VISIBILITY_SLOT_OFFSET));
         let callback = MolluskInvokeContextCallback {
             epoch_stake: &self.epoch_stake,
             feature_set: &self.feature_set,
