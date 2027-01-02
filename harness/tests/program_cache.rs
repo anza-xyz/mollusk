@@ -8,9 +8,11 @@ use {
         Mollusk,
     },
     solana_account::Account,
-    solana_instruction::Instruction,
+    solana_instruction::{AccountMeta, Instruction},
+    solana_instruction_error::InstructionError,
     solana_loader_v3_interface::{instruction::upgrade, state::UpgradeableLoaderState},
     solana_pubkey::Pubkey,
+    solana_system_interface::instruction::transfer,
 };
 
 // The primary test program's no-op instruction.
@@ -122,4 +124,49 @@ fn test_upgrade_after_warp_to_slot() {
 #[test]
 fn test_upgrade_after_setting_clock() {
     upgrade_after(|mollusk| mollusk.sysvars_mut().clock.slot = 100);
+}
+
+#[test]
+fn test_upgraded_program_runs_from_the_next_slot() {
+    let (mut mollusk, program_id) = upgrade_after(|_| ());
+    let noop = Instruction::new_with_bytes(program_id, NOOP, vec![]);
+
+    mollusk.process_and_validate_instruction(
+        &noop,
+        &[],
+        &[Check::instruction_err(
+            InstructionError::UnsupportedProgramId,
+        )],
+    );
+
+    mollusk.warp_to_slot(2);
+    mollusk.process_and_validate_instruction(&noop, &[], &[Check::success()]);
+    assert_eq!(
+        mollusk.program_cache.get_program_elf_bytes(&program_id),
+        Some(load_program_elf("test_program_noop_log"))
+    );
+}
+
+#[test]
+fn test_failed_upgrade_does_not_load_the_old_program_data() {
+    let (mut mollusk, program_id) = setup_upgradeable_program();
+    let (upgrade, accounts) = setup_upgrade(&mollusk, &program_id);
+    let invalid = Instruction::new_with_bytes(loader_keys::LOADER_V3, &[], vec![]);
+    mollusk.process_and_validate_transaction_instructions(
+        &[upgrade, invalid],
+        &accounts,
+        &[Check::instruction_err(
+            InstructionError::InvalidInstructionData,
+        )],
+        None,
+    );
+
+    // The program data account still has the data it was created with, which
+    // isn't an ELF.
+    mollusk.warp_to_slot(2);
+    let mut transfer = transfer(&accounts[3].0, &accounts[6].0, 0);
+    transfer
+        .accounts
+        .push(AccountMeta::new_readonly(accounts[0].0, false));
+    mollusk.process_and_validate_instruction(&transfer, &accounts, &[Check::success()]);
 }

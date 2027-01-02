@@ -1052,6 +1052,12 @@ impl Mollusk {
             }
         }
 
+        drop(program_cache);
+        if raw_result.is_ok() {
+            self.program_cache
+                .load_deployed_programs(transaction_context);
+        }
+
         let return_data = transaction_context.get_return_data().1.to_vec();
 
         #[cfg(feature = "inner-instructions")]
