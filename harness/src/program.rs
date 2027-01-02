@@ -1,13 +1,16 @@
 //! Module for working with Solana programs.
 
 use {
-    solana_account::Account,
+    solana_account::{Account, ReadableAccount},
+    solana_clock::Slot,
     solana_compute_budget::compute_budget::ComputeBudget,
-    solana_loader_v3_interface::state::UpgradeableLoaderState,
+    solana_loader_v3_interface::{get_program_data_address, state::UpgradeableLoaderState},
     solana_program_runtime::{
         invoke_context::{BuiltinFunctionRegisterer, InvokeContext},
         loaded_programs::{ProgramCacheForTxBatch, ProgramRuntimeEnvironment},
-        program_cache_entry::{ProgramCacheEntry, DELAY_VISIBILITY_SLOT_OFFSET},
+        program_cache_entry::{
+            ProgramCacheEntry, ProgramCacheEntryType, DELAY_VISIBILITY_SLOT_OFFSET,
+        },
         program_metrics::LoadProgramMetrics,
         solana_sbpf::{
             elf::ElfError,
@@ -18,6 +21,7 @@ use {
     solana_rent::Rent,
     solana_svm_feature_set::SVMFeatureSet,
     solana_syscalls::create_program_runtime_environment,
+    solana_transaction_context::transaction::TransactionContext,
     std::{
         cell::{RefCell, RefMut},
         collections::HashMap,
@@ -170,17 +174,22 @@ impl ProgramCache {
         let mut cache = self.cache.borrow_mut();
         for (program_id, entry) in entries_cache.iter() {
             if let Some(elf) = &entry.elf_bytes {
-                cache.replenish(*program_id, self.load_elf(&entry.loader_key, elf));
+                cache.replenish(*program_id, self.load_elf(&entry.loader_key, 0, elf));
             }
         }
     }
 
-    fn load_elf(&self, loader_key: &Pubkey, elf: &[u8]) -> Arc<ProgramCacheEntry> {
+    fn load_elf(
+        &self,
+        loader_key: &Pubkey,
+        deployment_slot: Slot,
+        elf: &[u8],
+    ) -> Arc<ProgramCacheEntry> {
         Arc::new(
             ProgramCacheEntry::load(
                 loader_key,
                 self.program_runtime_environment.clone(),
-                0,
+                deployment_slot,
                 elf,
                 &mut LoadProgramMetrics::default(),
             )
@@ -248,7 +257,24 @@ impl ProgramCache {
 
     /// Add a program to the cache.
     pub fn add_program(&mut self, program_id: &Pubkey, loader_key: &Pubkey, elf: &[u8]) {
-        self.replenish(*program_id, self.load_elf(loader_key, elf), Some(elf));
+        self.replenish(*program_id, self.load_elf(loader_key, 0, elf), Some(elf));
+    }
+
+    /// Load the programs a transaction deployed or upgraded, from their program
+    /// data accounts. The loader only leaves an unloaded entry for them.
+    pub(crate) fn load_deployed_programs(&self, transaction_context: &TransactionContext) {
+        let modified_entries = self.cache().drain_modified_entries();
+        for (program_id, entry) in modified_entries {
+            let elf = matches!(entry.program, ProgramCacheEntryType::Unloaded(_))
+                .then(|| deployed_elf(transaction_context, &program_id, entry.deployment_slot))
+                .flatten();
+            if let Some(elf) = elf {
+                let entry = self.load_elf(&entry.account_owner(), entry.deployment_slot, &elf);
+                self.replenish(program_id, entry, Some(&elf));
+            } else {
+                self.cache().store_modified_entry(program_id, entry);
+            }
+        }
     }
 
     /// Load a program from the cache.
@@ -299,6 +325,25 @@ impl ProgramCache {
             None => None,
             Some(cache_entry) => cache_entry.elf_bytes.to_owned(),
         }
+    }
+}
+
+/// The ELF in a program's data account, if it was deployed at the given slot.
+fn deployed_elf(
+    transaction_context: &TransactionContext,
+    program_id: &Pubkey,
+    deployment_slot: Slot,
+) -> Option<Vec<u8>> {
+    let index = transaction_context.find_index_of_account(&get_program_data_address(program_id))?;
+    let programdata = transaction_context.accounts().try_borrow(index).ok()?;
+    let (metadata, elf) = programdata
+        .data()
+        .split_at_checked(UpgradeableLoaderState::size_of_programdata_metadata())?;
+    match bincode::deserialize(metadata).ok()? {
+        UpgradeableLoaderState::ProgramData { slot, .. } if slot == deployment_slot => {
+            Some(elf.to_vec())
+        }
+        _ => None,
     }
 }
 
