@@ -787,6 +787,12 @@ impl Mollusk {
     /// Warp the test environment to a slot by updating sysvars.
     pub fn warp_to_slot(&mut self, slot: u64) {
         self.sysvars_mut().warp_to_slot(slot);
+        // Deploys and upgrades require the program cache to be at the clock's
+        // slot. Programs added at slot 0 only become visible from
+        // `DELAY_VISIBILITY_SLOT_OFFSET` on.
+        self.program_cache.cache().set_slot_for_tests(
+            slot.max(solana_program_runtime::program_cache_entry::DELAY_VISIBILITY_SLOT_OFFSET),
+        );
         #[cfg(feature = "fuzz-fd")]
         {
             self.slot = slot;
